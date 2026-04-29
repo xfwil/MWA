@@ -1,0 +1,454 @@
+mod storage;
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use storage::Storage;
+use tauri::{
+    menu::{MenuBuilder, MenuItemBuilder},
+    tray::TrayIconBuilder,
+    webview::WebviewBuilder,
+    LogicalPosition, LogicalSize, Manager, WebviewUrl,
+};
+
+// ── Layout Constants ─────────────────────────────────────────
+
+const SIDEBAR_W: f64 = 64.0;
+const TOPBAR_H: f64 = 52.0;
+
+// ── Data Models ──────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Tab {
+    pub id: String,
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Note {
+    pub id: String,
+    pub title: String,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Settings {
+    pub password: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FloatingConfig {
+    #[serde(rename = "floatingItem")]
+    pub floating_item: bool,
+    #[serde(rename = "floatingList")]
+    pub floating_list: bool,
+}
+
+// ── WhatsApp Multiwebview Commands ──────────────────────────
+
+fn get_tab_data_dir(tab_id: &str) -> PathBuf {
+    dirs::config_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("M-WA")
+        .join("sessions")
+        .join(tab_id)
+}
+
+/// Calculate the content area size in logical pixels from the window's inner size.
+fn content_size(window: &tauri::Window) -> Result<(f64, f64), String> {
+    let inner = window.inner_size().map_err(|e| e.to_string())?;
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let logical_w = inner.width as f64 / scale;
+    let logical_h = inner.height as f64 / scale;
+    Ok((logical_w - SIDEBAR_W, logical_h - TOPBAR_H))
+}
+
+// IMPORTANT: All webview commands MUST be async to avoid deadlocking on Windows.
+// WebView2 requires the main thread, and sync commands block it.
+
+#[tauri::command]
+async fn open_whatsapp_tab(app: tauri::AppHandle, tab_id: String, _title: String) -> Result<(), String> {
+    // If webview already exists, just show and focus it
+    if let Some(wv) = app.get_webview(&tab_id) {
+        let _ = wv.show();
+        let _ = wv.set_focus();
+        return Ok(());
+    }
+
+    let window = app
+        .get_window("main")
+        .ok_or("Main window not found")?;
+
+    // Create isolated data directory for this tab's session
+    let data_dir = get_tab_data_dir(&tab_id);
+    std::fs::create_dir_all(&data_dir)
+        .map_err(|e| format!("Failed to create data dir: {}", e))?;
+
+    let url: tauri::Url = "https://web.whatsapp.com"
+        .parse()
+        .map_err(|e| format!("Invalid URL: {}", e))?;
+
+    let builder = WebviewBuilder::new(&tab_id, WebviewUrl::External(url))
+        .data_directory(data_dir)
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+
+    let (w, h) = content_size(&window)?;
+
+    window
+        .add_child(
+            builder,
+            LogicalPosition::new(SIDEBAR_W, TOPBAR_H),
+            LogicalSize::new(w.max(1.0), h.max(1.0)),
+        )
+        .map_err(|e| format!("Failed to add webview: {}", e))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn switch_whatsapp_tab(app: tauri::AppHandle, tab_id: String) -> Result<(), String> {
+    let webviews = app.webviews();
+    for (label, wv) in &webviews {
+        if label.starts_with("wa_") {
+            if *label == tab_id {
+                let _ = wv.show();
+                let _ = wv.set_focus();
+            } else {
+                let _ = wv.hide();
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn close_whatsapp_tab(app: tauri::AppHandle, tab_id: String) -> Result<(), String> {
+    if let Some(wv) = app.get_webview(&tab_id) {
+        wv.close().map_err(|e| format!("Failed to close: {}", e))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn hide_all_whatsapp_tabs(app: tauri::AppHandle) -> Result<(), String> {
+    let webviews = app.webviews();
+    for (label, wv) in &webviews {
+        if label.starts_with("wa_") {
+            let _ = wv.hide();
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn resize_whatsapp_tabs(app: tauri::AppHandle) -> Result<(), String> {
+    let window = app
+        .get_window("main")
+        .ok_or("Main window not found")?;
+
+    let (w, h) = content_size(&window)?;
+
+    let webviews = app.webviews();
+    for (label, wv) in &webviews {
+        if label.starts_with("wa_") {
+            let _ = wv.set_position(LogicalPosition::new(SIDEBAR_W, TOPBAR_H));
+            let _ = wv.set_size(LogicalSize::new(w.max(1.0), h.max(1.0)));
+        }
+    }
+    Ok(())
+}
+
+// ── Tab Commands ─────────────────────────────────────────────
+
+#[tauri::command]
+fn load_tabs() -> Result<Vec<Tab>, String> {
+    let storage = Storage::new();
+    storage
+        .read_json::<Vec<Tab>>("tabs.json")
+        .map(|opt| opt.unwrap_or_default())
+}
+
+#[tauri::command]
+fn save_tabs(tabs: Vec<Tab>) -> Result<(), String> {
+    let storage = Storage::new();
+    storage.write_json("tabs.json", &tabs)
+}
+
+#[tauri::command]
+fn clear_tabs() -> Result<(), String> {
+    let storage = Storage::new();
+    storage.remove_file("tabs.json")
+}
+
+// ── Notes Commands ───────────────────────────────────────────
+
+#[tauri::command]
+fn load_notes() -> Result<Vec<Note>, String> {
+    let storage = Storage::new();
+    storage
+        .read_json::<Vec<Note>>("notes/note.json")
+        .map(|opt| opt.unwrap_or_default())
+}
+
+#[tauri::command]
+fn save_notes(notes: Vec<Note>) -> Result<(), String> {
+    let storage = Storage::new();
+    storage.write_json("notes/note.json", &notes)
+}
+
+#[tauri::command]
+fn add_note(title: String, note: String) -> Result<Vec<Note>, String> {
+    let storage = Storage::new();
+    let mut notes: Vec<Note> = storage
+        .read_json("notes/note.json")
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+
+    let next_id = notes
+        .iter()
+        .filter_map(|n| n.id.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0)
+        + 1;
+
+    notes.push(Note {
+        id: next_id.to_string(),
+        title,
+        note,
+    });
+
+    storage.write_json("notes/note.json", &notes)?;
+    Ok(notes)
+}
+
+#[tauri::command]
+fn update_note(id: String, title: String, note: String) -> Result<Vec<Note>, String> {
+    let storage = Storage::new();
+    let mut notes: Vec<Note> = storage
+        .read_json("notes/note.json")
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+
+    if let Some(n) = notes.iter_mut().find(|n| n.id == id) {
+        n.title = title;
+        n.note = note;
+    } else {
+        return Err(format!("Note with id {} not found", id));
+    }
+
+    storage.write_json("notes/note.json", &notes)?;
+    Ok(notes)
+}
+
+#[tauri::command]
+fn delete_note(id: String) -> Result<Vec<Note>, String> {
+    let storage = Storage::new();
+    let mut notes: Vec<Note> = storage
+        .read_json("notes/note.json")
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+
+    notes.retain(|n| n.id != id);
+    storage.write_json("notes/note.json", &notes)?;
+    Ok(notes)
+}
+
+// ── Settings Commands ────────────────────────────────────────
+
+#[tauri::command]
+fn load_settings() -> Result<Settings, String> {
+    let storage = Storage::new();
+    storage
+        .read_json::<Settings>("setting/setting.json")
+        .map(|opt| {
+            opt.unwrap_or(Settings {
+                password: String::new(),
+                enabled: false,
+            })
+        })
+}
+
+#[tauri::command]
+fn save_settings(settings: Settings) -> Result<(), String> {
+    let storage = Storage::new();
+    storage.write_json("setting/setting.json", &settings)
+}
+
+#[tauri::command]
+fn load_floating() -> Result<FloatingConfig, String> {
+    let storage = Storage::new();
+    let raw: Option<Vec<serde_json::Value>> = storage
+        .read_json("setting/floating.json")
+        .map_err(|e| e.to_string())?;
+
+    match raw {
+        Some(arr) if arr.len() >= 2 => {
+            let item = arr[0]
+                .get("floatingItem")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            let list = arr[1]
+                .get("floatingList")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            Ok(FloatingConfig {
+                floating_item: item,
+                floating_list: list,
+            })
+        }
+        _ => Ok(FloatingConfig {
+            floating_item: true,
+            floating_list: true,
+        }),
+    }
+}
+
+#[tauri::command]
+fn save_floating(config: FloatingConfig) -> Result<(), String> {
+    let storage = Storage::new();
+    let arr = serde_json::json!([
+        { "floatingItem": config.floating_item },
+        { "floatingList": config.floating_list }
+    ]);
+    storage.write_json("setting/floating.json", &arr)
+}
+
+// ── Lockscreen Commands ──────────────────────────────────────
+
+#[tauri::command]
+fn verify_password(password: String) -> Result<bool, String> {
+    let storage = Storage::new();
+    let settings: Settings = storage
+        .read_json("setting/setting.json")
+        .map_err(|e| e.to_string())?
+        .unwrap_or(Settings {
+            password: String::new(),
+            enabled: false,
+        });
+
+    Ok(settings.password == password)
+}
+
+#[tauri::command]
+fn is_lockscreen_enabled() -> Result<bool, String> {
+    let storage = Storage::new();
+    let settings: Settings = storage
+        .read_json("setting/setting.json")
+        .map_err(|e| e.to_string())?
+        .unwrap_or(Settings {
+            password: String::new(),
+            enabled: false,
+        });
+
+    Ok(settings.enabled)
+}
+
+// ── Backup / Restore Commands ────────────────────────────────
+
+#[tauri::command]
+fn export_backup(dest_path: String) -> Result<String, String> {
+    let storage = Storage::new();
+    storage.export_backup(&dest_path)
+}
+
+#[tauri::command]
+fn import_backup(src_path: String) -> Result<(), String> {
+    let storage = Storage::new();
+    storage.import_backup(&src_path)
+}
+
+#[tauri::command]
+fn reset_all_data() -> Result<(), String> {
+    let storage = Storage::new();
+    storage.reset_all()
+}
+
+// ── App Setup ────────────────────────────────────────────────
+
+pub fn run() {
+    let storage = Storage::new();
+    storage
+        .ensure_dirs()
+        .expect("Failed to create data directories");
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_shell::init())
+        .setup(|app| {
+            // System tray
+            let show = MenuItemBuilder::with_id("show", "Show MWA").build(app)?;
+            let quit = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
+            let menu = MenuBuilder::new(app).items(&[&show, &quit]).build()?;
+
+            let _tray = TrayIconBuilder::new()
+                .menu(&menu)
+                .tooltip("MWA - Multi WhatsApp")
+                .icon(app.default_window_icon().unwrap().clone())
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "show" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.set_focus();
+                        }
+                    }
+                    "quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let tauri::tray::TrayIconEvent::DoubleClick { .. } = event {
+                        let app = tray.app_handle();
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.set_focus();
+                        }
+                    }
+                })
+                .build(app)?;
+
+            // Close-to-tray behavior for main window
+            let main_window = app.get_webview_window("main").unwrap();
+            let win_handle = main_window.clone();
+            main_window.on_window_event(move |event| {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = win_handle.hide();
+                }
+            });
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            // WhatsApp multiwebview management
+            open_whatsapp_tab,
+            switch_whatsapp_tab,
+            close_whatsapp_tab,
+            hide_all_whatsapp_tabs,
+            resize_whatsapp_tabs,
+            // Tab persistence
+            load_tabs,
+            save_tabs,
+            clear_tabs,
+            // Notes
+            load_notes,
+            save_notes,
+            add_note,
+            update_note,
+            delete_note,
+            // Settings
+            load_settings,
+            save_settings,
+            load_floating,
+            save_floating,
+            // Lockscreen
+            verify_password,
+            is_lockscreen_enabled,
+            // Backup
+            export_backup,
+            import_backup,
+            reset_all_data,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

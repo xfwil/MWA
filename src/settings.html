@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MWA - Settings</title>
+    <link rel="stylesheet" href="assets/css/styles.css">
+</head>
+<body class="page-shell">
+    <div class="page-container">
+        <div class="page-header">
+            <h1>Settings</h1>
+        </div>
+
+        <!-- Lock Screen -->
+        <div class="settings-section">
+            <div class="settings-section-title">Lock Screen</div>
+            <div class="settings-card">
+                <div class="settings-row">
+                    <div class="settings-row-info">
+                        <h3>Enable Lock Screen</h3>
+                        <p>Require password on startup</p>
+                    </div>
+                    <label class="toggle">
+                        <input type="checkbox" id="lockscreen-toggle">
+                        <span class="toggle-track"></span>
+                    </label>
+                </div>
+                <div id="password-section" class="settings-password" style="display:none">
+                    <div class="input-group">
+                        <input type="password" id="setting-password" class="form-input" placeholder="New password">
+                        <button type="button" id="toggle-pw" class="input-toggle">
+                            <svg class="icon-sm" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                        </button>
+                    </div>
+                    <div class="input-group">
+                        <input type="password" id="setting-password-confirm" class="form-input" placeholder="Confirm password">
+                    </div>
+                    <p id="pw-error" class="input-error hidden">Passwords do not match</p>
+                    <div class="settings-btn-row">
+                        <button id="save-password-btn" class="btn-primary">Save Password</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Floating Button -->
+        <div class="settings-section">
+            <div class="settings-section-title">Floating Menu</div>
+            <div class="settings-card">
+                <div class="settings-row">
+                    <div class="settings-row-info">
+                        <h3>Show Menu Items</h3>
+                        <p>Action items in floating menu</p>
+                    </div>
+                    <label class="toggle">
+                        <input type="checkbox" id="floating-item-toggle">
+                        <span class="toggle-track"></span>
+                    </label>
+                </div>
+                <div class="settings-row">
+                    <div class="settings-row-info">
+                        <h3>Show Notes Shortcut</h3>
+                        <p>Quick access to notes</p>
+                    </div>
+                    <label class="toggle">
+                        <input type="checkbox" id="floating-list-toggle">
+                        <span class="toggle-track"></span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <!-- Danger Zone -->
+        <div class="settings-section">
+            <div class="settings-section-title">Danger Zone</div>
+            <div class="settings-card">
+                <button id="reset-data-btn" class="danger-btn">
+                    <h3>Reset All Data</h3>
+                    <p>Remove all settings, notes, and tab data</p>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast-container" class="toast-container"></div>
+    <script src="assets/js/settings.js"></script>
+</body>
+</html>

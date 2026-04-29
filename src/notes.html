@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MWA - Notes</title>
+    <link rel="stylesheet" href="assets/css/styles.css">
+</head>
+<body class="page-shell">
+    <div class="page-container">
+        <div class="page-header">
+            <h1>Notes</h1>
+            <div class="page-header-actions">
+                <input type="text" id="note-search" class="search-input" placeholder="Search...">
+                <button id="add-note-btn" class="btn-primary">+ Add</button>
+            </div>
+        </div>
+        <div id="notes-list"></div>
+        <div id="notes-empty" class="notes-empty hidden">
+            <p>No notes yet</p>
+            <p>Click "+ Add" to create one</p>
+        </div>
+    </div>
+
+    <!-- Modal -->
+    <div id="note-modal" class="modal-overlay hidden">
+        <div class="modal-card">
+            <h3 id="modal-title" class="modal-title">Add Note</h3>
+            <form id="note-form" class="modal-form">
+                <input type="hidden" id="note-id">
+                <div>
+                    <label class="form-label">Title</label>
+                    <input type="text" id="note-title" class="form-input" required placeholder="Note title">
+                </div>
+                <div>
+                    <label class="form-label">Content</label>
+                    <textarea id="note-content" class="form-input" rows="5" required placeholder="Write something..."></textarea>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" id="modal-cancel" class="btn-ghost">Cancel</button>
+                    <button type="submit" class="btn-primary">Save</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="toast-container" class="toast-container"></div>
+    <script src="assets/js/notes.js"></script>
+</body>
+</html>
