@@ -70,6 +70,18 @@ impl Storage {
 
     pub fn export_backup(&self, dest_path: &str) -> Result<String, String> {
         let dest = PathBuf::from(dest_path);
+        self.ensure_dirs()?;
+        let base = fs::canonicalize(&self.base_dir).map_err(|e| e.to_string())?;
+        let parent = dest.parent().ok_or("Backup destination needs a parent folder")?;
+        let parent = fs::canonicalize(parent).map_err(|e| e.to_string())?;
+        match fs::symlink_metadata(&dest) {
+            Ok(metadata) if metadata.file_type().is_symlink() => return Err("Backup destination cannot be a symbolic link".into()),
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.to_string()),
+            _ => {}
+        }
+        if parent.starts_with(&base) || (dest.exists() && fs::canonicalize(&dest).map_err(|e| e.to_string())?.starts_with(&base)) {
+            return Err("Save backups outside the MWA data folder".into());
+        }
         let file = fs::File::create(&dest)
             .map_err(|e| format!("Failed to create backup file: {}", e))?;
 
@@ -99,6 +111,9 @@ impl Storage {
         for entry in entries {
             let entry = entry.map_err(|e| format!("Dir entry error: {}", e))?;
             let path = entry.path();
+            if fs::symlink_metadata(&path).map_err(|e| e.to_string())?.file_type().is_symlink() {
+                return Err("Backup cannot include symbolic links".into());
+            }
             let rel = path
                 .strip_prefix(base)
                 .map_err(|e| format!("Strip prefix error: {}", e))?;
@@ -136,7 +151,18 @@ impl Storage {
                 .by_index(i)
                 .map_err(|e| format!("Zip entry error: {}", e))?;
 
-            let out_path = self.base_dir.join(entry.name().replace('/', "\\"));
+            let relative = entry.enclosed_name().ok_or("Unsafe path in backup archive")?;
+            let out_path = self.base_dir.join(relative);
+            let mut ancestor = Some(out_path.as_path());
+            while let Some(path) = ancestor {
+                match fs::symlink_metadata(path) {
+                    Ok(metadata) if metadata.file_type().is_symlink() => return Err("Restore cannot follow symbolic links".into()),
+                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.to_string()),
+                    _ => {}
+                }
+                if path == self.base_dir { break; }
+                ancestor = path.parent();
+            }
 
             if entry.is_dir() {
                 fs::create_dir_all(&out_path)
@@ -158,5 +184,32 @@ impl Storage {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backup_roundtrip_and_unsafe_paths() {
+        let root = std::env::temp_dir().join(format!("mwa-backup-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir_all(&root).unwrap();
+        let source = Storage { base_dir: root.join("source") };
+        source.write_json("notes/note.json", &vec!["saved note"]).unwrap();
+        assert!(source.export_backup(source.base_dir.join("self.zip").to_str().unwrap()).is_err());
+        let backup = root.join("backup.zip");
+        source.export_backup(backup.to_str().unwrap()).unwrap();
+        let restored = Storage { base_dir: root.join("restored") };
+        restored.import_backup(backup.to_str().unwrap()).unwrap();
+        assert_eq!(restored.read_json::<Vec<String>>("notes/note.json").unwrap(), Some(vec!["saved note".into()]));
+        let malicious = root.join("malicious.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&malicious).unwrap());
+        zip.start_file("../outside.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"must not escape").unwrap();
+        zip.finish().unwrap();
+        assert!(restored.import_backup(malicious.to_str().unwrap()).is_err());
+        assert!(!root.join("outside.txt").exists());
+        fs::remove_dir_all(root).unwrap();
     }
 }

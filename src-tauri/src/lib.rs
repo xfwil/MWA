@@ -12,8 +12,8 @@ use tauri::{
 
 // ── Layout Constants ─────────────────────────────────────────
 
-const SIDEBAR_W: f64 = 64.0;
-const TOPBAR_H: f64 = 52.0;
+const SIDEBAR_W: f64 = 184.0;
+const TOPBAR_H: f64 = 44.0;
 
 // ── Data Models ──────────────────────────────────────────────
 
@@ -68,7 +68,8 @@ fn content_size(window: &tauri::Window) -> Result<(f64, f64), String> {
 // WebView2 requires the main thread, and sync commands block it.
 
 #[tauri::command]
-async fn open_whatsapp_tab(app: tauri::AppHandle, tab_id: String, _title: String) -> Result<(), String> {
+async fn open_whatsapp_tab(app: tauri::AppHandle, tab_id: String, title: String) -> Result<(), String> {
+    let _ = title;
     // If webview already exists, just show and focus it
     if let Some(wv) = app.get_webview(&tab_id) {
         let _ = wv.show();
@@ -386,7 +387,7 @@ pub fn run() {
                 .icon(app.default_window_icon().unwrap().clone())
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "show" => {
-                        if let Some(win) = app.get_webview_window("main") {
+                        if let Some(win) = app.get_window("main") {
                             let _ = win.show();
                             let _ = win.set_focus();
                         }
@@ -399,7 +400,7 @@ pub fn run() {
                 .on_tray_icon_event(|tray, event| {
                     if let tauri::tray::TrayIconEvent::DoubleClick { .. } = event {
                         let app = tray.app_handle();
-                        if let Some(win) = app.get_webview_window("main") {
+                        if let Some(win) = app.get_window("main") {
                             let _ = win.show();
                             let _ = win.set_focus();
                         }
@@ -408,7 +409,7 @@ pub fn run() {
                 .build(app)?;
 
             // Close-to-tray behavior for main window
-            let main_window = app.get_webview_window("main").unwrap();
+            let main_window = app.get_window("main").unwrap();
             let win_handle = main_window.clone();
             main_window.on_window_event(move |event| {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {

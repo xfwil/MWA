@@ -1,89 +1,161 @@
-<!DOCTYPE html>
-<html lang="en" class="dark">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MWA - Settings</title>
-    <link rel="stylesheet" href="assets/css/styles.css">
-</head>
-<body class="page-shell">
-    <div class="page-container">
-        <div class="page-header">
-            <h1>Settings</h1>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MWA — Settings</title>
+    <link rel="stylesheet" href="assets/css/styles.css" />
+  </head>
+  <body class="page-shell">
+    <main class="page-container settings-page">
+      <header class="page-header">
+        <div>
+          <h1>Settings</h1>
+          <p class="page-subtitle">Make MWA work for you.</p>
         </div>
-
-        <!-- Lock Screen -->
-        <div class="settings-section">
-            <div class="settings-section-title">Lock Screen</div>
-            <div class="settings-card">
-                <div class="settings-row">
-                    <div class="settings-row-info">
-                        <h3>Enable Lock Screen</h3>
-                        <p>Require password on startup</p>
-                    </div>
-                    <label class="toggle">
-                        <input type="checkbox" id="lockscreen-toggle">
-                        <span class="toggle-track"></span>
-                    </label>
-                </div>
-                <div id="password-section" class="settings-password" style="display:none">
-                    <div class="input-group">
-                        <input type="password" id="setting-password" class="form-input" placeholder="New password">
-                        <button type="button" id="toggle-pw" class="input-toggle">
-                            <svg class="icon-sm" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-                        </button>
-                    </div>
-                    <div class="input-group">
-                        <input type="password" id="setting-password-confirm" class="form-input" placeholder="Confirm password">
-                    </div>
-                    <p id="pw-error" class="input-error hidden">Passwords do not match</p>
-                    <div class="settings-btn-row">
-                        <button id="save-password-btn" class="btn-primary">Save Password</button>
-                    </div>
-                </div>
-            </div>
+      </header>
+      <p
+        id="restart-notice"
+        class="settings-notice hidden"
+        role="status"
+        tabindex="-1"
+      >
+        Changes are complete. Quit and reopen MWA before continuing.
+      </p>
+      <section class="settings-section" aria-labelledby="appearance-title">
+        <h2 id="appearance-title" class="settings-section-title">Appearance</h2>
+        <div id="appearance-controls"></div>
+        <p class="settings-help">
+          Applies to MWA windows. WhatsApp has its own theme settings.
+        </p>
+      </section>
+      <section class="settings-section" aria-labelledby="lock-title">
+        <h2 id="lock-title" class="settings-section-title">Lock screen</h2>
+        <div class="settings-row">
+          <div class="settings-row-info">
+            <h3 id="lock-label">Require a password at startup</h3>
+            <p id="lock-status" role="status">Loading saved status…</p>
+          </div>
+          <label class="toggle"
+            ><input
+              type="checkbox"
+              id="lockscreen-toggle"
+              aria-labelledby="lock-label"
+              aria-describedby="lock-status"
+              disabled /><span class="toggle-track"></span
+          ></label>
         </div>
-
-        <!-- Floating Button -->
-        <div class="settings-section">
-            <div class="settings-section-title">Floating Menu</div>
-            <div class="settings-card">
-                <div class="settings-row">
-                    <div class="settings-row-info">
-                        <h3>Show Menu Items</h3>
-                        <p>Action items in floating menu</p>
-                    </div>
-                    <label class="toggle">
-                        <input type="checkbox" id="floating-item-toggle">
-                        <span class="toggle-track"></span>
-                    </label>
-                </div>
-                <div class="settings-row">
-                    <div class="settings-row-info">
-                        <h3>Show Notes Shortcut</h3>
-                        <p>Quick access to notes</p>
-                    </div>
-                    <label class="toggle">
-                        <input type="checkbox" id="floating-list-toggle">
-                        <span class="toggle-track"></span>
-                    </label>
-                </div>
-            </div>
-        </div>
-
-        <!-- Danger Zone -->
-        <div class="settings-section">
-            <div class="settings-section-title">Danger Zone</div>
-            <div class="settings-card">
-                <button id="reset-data-btn" class="danger-btn">
-                    <h3>Reset All Data</h3>
-                    <p>Remove all settings, notes, and tab data</p>
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <div id="toast-container" class="toast-container"></div>
+        <button id="retry-settings" class="btn-ghost hidden" type="button">
+          Retry loading settings
+        </button>
+        <form id="password-section" class="settings-form hidden" novalidate>
+          <label class="form-label" for="setting-password">New password</label>
+          <div class="input-group">
+            <input
+              type="password"
+              id="setting-password"
+              class="form-input"
+              autocomplete="new-password"
+              aria-describedby="password-help pw-error"
+            />
+            <button
+              type="button"
+              id="toggle-pw"
+              class="input-toggle"
+              aria-label="Show passwords"
+              aria-pressed="false"
+            ></button>
+          </div>
+          <label class="form-label" for="setting-password-confirm"
+            >Confirm password</label
+          >
+          <input
+            type="password"
+            id="setting-password-confirm"
+            class="form-input"
+            autocomplete="new-password"
+            aria-describedby="pw-error"
+          />
+          <p id="password-help" class="settings-help">
+            Letters and numbers only. Save to enable the lock or change its
+            password.
+          </p>
+          <p id="pw-error" class="input-error hidden" role="alert"></p>
+          <button id="save-password-btn" class="btn-primary" type="submit">
+            Save password
+          </button>
+        </form>
+        <p class="settings-help">
+          The password is stored locally in plain text. This startup lock does
+          not encrypt your data or protect it from other users of this computer.
+        </p>
+      </section>
+      <section class="settings-section" aria-labelledby="backup-title">
+        <h2 id="backup-title" class="settings-section-title">
+          Backup & restore
+        </h2>
+        <p class="settings-help">
+          Export local MWA data as a .zip file. Active WhatsApp sessions may not
+          back up or restore reliably. Close account tabs first. Backups may
+          contain your plain-text lock password and private account data; keep
+          them safe.
+        </p>
+        <form id="export-form" class="settings-form" novalidate>
+          <label class="form-label" for="export-path">Save backup to</label>
+          <input
+            id="export-path"
+            class="form-input"
+            type="text"
+            placeholder="C:\Users\you\Documents\mwa-backup.zip"
+            spellcheck="false"
+            autocomplete="off"
+            aria-describedby="export-help backup-error"
+          />
+          <p id="export-help" class="settings-help">
+            Enter an absolute .zip file path in an existing folder outside MWA's
+            data folder. An existing file will be overwritten.
+          </p>
+          <button id="export-btn" class="btn-ghost" type="submit">
+            Export backup
+          </button>
+        </form>
+        <form id="import-form" class="settings-form" novalidate>
+          <label class="form-label" for="import-path">Restore from</label>
+          <input
+            id="import-path"
+            class="form-input"
+            type="text"
+            placeholder="C:\Users\you\Documents\mwa-backup.zip"
+            spellcheck="false"
+            autocomplete="off"
+            aria-describedby="import-help backup-error"
+          />
+          <p id="import-help" class="settings-help">
+            Enter the absolute path to an MWA .zip backup. Matching local files
+            are replaced. Restart MWA after restoring.
+          </p>
+          <button id="import-btn" class="btn-ghost" type="submit">
+            Restore backup
+          </button>
+        </form>
+        <p id="backup-error" class="input-error hidden" role="alert"></p>
+        <p id="backup-status" class="settings-help" role="status"></p>
+      </section>
+      <section class="settings-section" aria-labelledby="reset-title">
+        <h2 id="reset-title" class="settings-section-title">Reset data</h2>
+        <p class="settings-help">
+          Permanently remove local settings, notes and account data. Export a
+          backup first if you need to keep them. Close account tabs before
+          resetting.
+        </p>
+        <button id="reset-data-btn" class="btn-danger" type="button">
+          Reset all data
+        </button>
+        <p id="reset-error" class="input-error hidden" role="alert"></p>
+      </section>
+    </main>
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+    <script src="assets/js/ui.js"></script>
     <script src="assets/js/settings.js"></script>
-</body>
+  </body>
 </html>

@@ -1,388 +1,355 @@
-// ═══════════════════════════════════════════════════════════════
-// MWA - Multi WhatsApp | Main Application
-// Uses Tauri multiwebview (embedded child webviews in single window)
-// ═══════════════════════════════════════════════════════════════
-
-const { invoke } = window.__TAURI__.core;
-const { WebviewWindow } = window.__TAURI__.webviewWindow;
-
-// ── State ────────────────────────────────────────────────────
-let tabs = [];
-let activeTabId = null;
-let isLocked = false;
-
-// ── DOM ──────────────────────────────────────────────────────
-const $ = (sel) => document.querySelector(sel);
-const sidebarTabs = $('#sidebar-tabs');
-const addTabBtn = $('#add-tab-btn');
-const emptyState = $('#empty-state');
-const activeTabTitle = $('#active-tab-title');
-const networkStatus = $('#network-status');
-const clockEl = $('#clock');
-const lockOverlay = $('#lockscreen-overlay');
-const lockForm = $('#lockscreen-form');
-const lockPassword = $('#lock-password');
-const lockError = $('#lock-error');
-const lockTogglePw = $('#lock-toggle-pw');
-const toastContainer = $('#toast-container');
-
-// ── Init ─────────────────────────────────────────────────────
-document.addEventListener('DOMContentLoaded', async () => {
-    initTheme();
-    initStyle();
-    await checkLockscreen();
-    await loadTabs();
-    initClock();
-    initNetwork();
-    initKeyboard();
-    initSidebarActions();
-    initResizeHandler();
-
-    // Restore UI from saved tabs
-    if (tabs.length > 0) {
-        activeTabId = tabs[0].id;
-    }
-    renderSidebar();
-    updateView();
-
-    // Lazily open the first tab's webview (don't block init)
-    if (activeTabId) {
-        selectTab(activeTabId);
-    }
-});
-
-// ── Lockscreen ───────────────────────────────────────────────
-async function checkLockscreen() {
+(() => {
+  "use strict";
+  const { invoke, icon, toast } = UI;
+  const $ = (s) => document.querySelector(s);
+  let tabs = [],
+    activeId = null,
+    locked = true,
+    busy = false,
+    overlay = false,
+    renameId = null;
+  const run = async (action) => {
+    if (busy || locked || overlay) return;
+    busy = true;
     try {
-        const enabled = await invoke('is_lockscreen_enabled');
-        if (enabled) {
-            isLocked = true;
-            lockOverlay.classList.remove('hidden');
-        }
-    } catch (e) { console.error('Lockscreen check:', e); }
-}
-
-lockForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const pw = lockPassword.value;
-    if (!pw) return;
-    try {
-        const valid = await invoke('verify_password', { password: pw });
-        if (valid) {
-            isLocked = false;
-            lockOverlay.classList.add('hidden');
-            lockPassword.value = '';
-            lockError.classList.add('hidden');
-        } else {
-            lockError.classList.remove('hidden');
-            lockPassword.value = '';
-            lockPassword.focus();
-        }
-    } catch (e) { console.error('Verify:', e); }
-});
-
-lockTogglePw.addEventListener('click', () => {
-    const isPw = lockPassword.type === 'password';
-    lockPassword.type = isPw ? 'text' : 'password';
-});
-
-// ── Tab Management ───────────────────────────────────────────
-async function loadTabs() {
-    try {
-        tabs = await invoke('load_tabs');
+      await action();
     } catch (e) {
-        console.error('Load tabs:', e);
-        tabs = [];
+      toast(String(e), "error");
+    } finally {
+      busy = false;
     }
-}
-
-async function saveTabs() {
-    try { await invoke('save_tabs', { tabs }); } catch (e) { console.error('Save tabs:', e); }
-}
-
-async function addTab() {
-    const id = 'wa_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    const title = `WhatsApp ${tabs.length + 1}`;
-    const tab = { id, title, url: 'https://web.whatsapp.com' };
-
-    tabs.push(tab);
-    await saveTabs();
-
-    // Create the embedded WhatsApp webview via Rust
+  };
+  function render() {
+    $("#sidebar-tabs").replaceChildren();
+    $("#account-count").textContent = tabs.length;
+    tabs.forEach((tab, index) => {
+      const row = document.createElement("div");
+      row.className = "account-row" + (tab.id === activeId ? " active" : "");
+      const button = document.createElement("button");
+      button.className = "account-button";
+      button.setAttribute("aria-current", String(tab.id === activeId));
+      button.title = tab.title;
+      const avatar = document.createElement("span");
+      avatar.className = "account-avatar";
+      avatar.textContent = tab.title.trim().slice(0, 2).toUpperCase();
+      const text = document.createElement("span");
+      text.className = "account-label";
+      const name = document.createElement("strong");
+      name.textContent = tab.title;
+      const hint = document.createElement("small");
+      hint.textContent =
+        tab.id === activeId ? "Selected account" : `Account ${index + 1}`;
+      text.append(name, hint);
+      button.append(avatar, text);
+      button.onclick = () => run(() => select(tab.id));
+      const menu = document.createElement("button");
+      menu.className = "account-menu-button";
+      menu.innerHTML = icon("more");
+      menu.setAttribute("aria-label", "Manage " + tab.title);
+      menu.onclick = (e) => showMenu(e, tab);
+      row.oncontextmenu = (e) => showMenu(e, tab);
+      row.append(button, menu);
+      $("#sidebar-tabs").append(row);
+    });
+    $("#active-tab-title").textContent =
+      tabs.find((t) => t.id === activeId)?.title || "Your workspace";
+    $("#empty-state").classList.toggle("hidden", !!activeId);
+    $("#account-state").classList.toggle("hidden", !activeId);
+    $("#rename-active").classList.toggle("hidden", !activeId);
+  }
+  async function select(id) {
+    if (locked || overlay) return;
+    const tab = tabs.find((t) => t.id === id);
+    if (!tab) return;
+    const previousBusy = busy;
+    busy = true;
+    activeId = id;
+    render();
+    $("#retry-account").classList.add("hidden");
+    $("#account-state-title").textContent = UI.preview
+      ? "Your account lives here"
+      : "Opening your account…";
+    $("#account-state-description").textContent = UI.preview
+      ? "Browser preview does not connect to WhatsApp. Open the desktop app to scan your QR code."
+      : "Your saved session will appear here.";
     try {
-        await invoke('open_whatsapp_tab', { tabId: id, title });
+      await invoke("hide_all_whatsapp_tabs");
+      await invoke("open_whatsapp_tab", { tabId: id, title: tab.title });
+      await invoke("switch_whatsapp_tab", { tabId: id });
     } catch (e) {
-        console.error('Open tab:', e);
-        toast('Failed to open tab: ' + e, 'error');
+      $("#account-state-title").textContent = "Could not open this account";
+      $("#account-state-description").textContent = String(e);
+      $("#retry-account").classList.remove("hidden");
+      throw e;
+    } finally {
+      busy = previousBusy;
     }
-
-    activeTabId = id;
-
-    // Switch to the new tab (hides others, shows this one)
+  }
+  async function add() {
+    const tab = {
+      id: "wa_" + crypto.randomUUID().replaceAll("-", ""),
+      title: "WhatsApp " + (tabs.length + 1),
+      url: "https://web.whatsapp.com",
+    };
+    const next = [...tabs, tab];
+    await invoke("save_tabs", { tabs: next });
+    tabs = next;
+    await select(tab.id);
+  }
+  async function protectedDialog(action) {
+    if (locked || busy || overlay) return;
+    overlay = true;
+    removeMenu();
     try {
-        await invoke('switch_whatsapp_tab', { tabId: id });
-    } catch (e) { console.error('Switch tab:', e); }
-
-    renderSidebar();
-    updateView();
-}
-
-async function closeTab(id) {
-    // Close the embedded webview
-    try {
-        await invoke('close_whatsapp_tab', { tabId: id });
-    } catch (e) { console.error('Close tab:', e); }
-
-    tabs = tabs.filter(t => t.id !== id);
-    await saveTabs();
-
-    if (activeTabId === id) {
-        activeTabId = tabs.length > 0 ? tabs[0].id : null;
-    }
-
-    // Show the new active tab or hide all
-    if (activeTabId) {
+      await invoke("hide_all_whatsapp_tabs");
+      $("#workspace").inert = true;
+      await action();
+    } catch (e) {
+      toast(String(e), "error");
+    } finally {
+      $("#workspace").inert = false;
+      overlay = false;
+      if (activeId && !locked) {
         try {
-            await invoke('switch_whatsapp_tab', { tabId: activeTabId });
-        } catch (e) { console.error('Switch after close:', e); }
-    }
-
-    renderSidebar();
-    updateView();
-}
-
-async function selectTab(id) {
-    activeTabId = id;
-
-    // Open the webview if it doesn't exist yet, then switch to it
-    const tab = tabs.find(t => t.id === id);
-    try {
-        await invoke('open_whatsapp_tab', {
-            tabId: id,
-            title: tab?.title || 'WhatsApp'
-        });
-        await invoke('switch_whatsapp_tab', { tabId: id });
-    } catch (e) { console.error('Select tab:', e); }
-
-    renderSidebar();
-    updateView();
-}
-
-// ── Sidebar Rendering ────────────────────────────────────────
-function renderSidebar() {
-    sidebarTabs.innerHTML = '';
-    tabs.forEach((tab, idx) => {
-        const btn = document.createElement('button');
-        btn.className = 'sidebar-tab' + (tab.id === activeTabId ? ' active' : '');
-        btn.title = tab.title;
-        btn.innerHTML = `
-            <span class="sidebar-tab-label">${idx + 1}</span>
-            <span class="sidebar-tab-badge" id="badge-${tab.id}"></span>
-        `;
-        btn.addEventListener('click', () => selectTab(tab.id));
-        btn.addEventListener('contextmenu', (e) => showTabContextMenu(e, tab));
-        sidebarTabs.appendChild(btn);
-    });
-}
-
-function updateView() {
-    if (tabs.length === 0 || !activeTabId) {
-        // No tabs or no active tab: show empty state, hide all webviews
-        emptyState.classList.remove('hidden');
-        activeTabTitle.textContent = 'MWA - Multi WhatsApp';
-        invoke('hide_all_whatsapp_tabs').catch(() => {});
-    } else {
-        // Tab is active: hide empty state (WhatsApp webview is layered on top)
-        emptyState.classList.add('hidden');
-        const tab = tabs.find(t => t.id === activeTabId);
-        if (tab) {
-            activeTabTitle.textContent = tab.title;
+          await select(activeId);
+        } catch (e) {
+          toast(String(e), "error");
         }
+      }
     }
-}
-
-// ── Context Menu ─────────────────────────────────────────────
-function showTabContextMenu(e, tab) {
+  }
+  function rename(tab) {
+    return protectedDialog(
+      () =>
+        new Promise((resolve) => {
+          renameId = tab.id;
+          const dialog = $("#rename-dialog");
+          $("#account-name").value = tab.title;
+          dialog.addEventListener("close", resolve, { once: true });
+          dialog.showModal();
+          $("#account-name").select();
+        }),
+    );
+  }
+  $("#rename-form").onsubmit = async (e) => {
     e.preventDefault();
-    // Remove existing
-    document.querySelectorAll('.context-menu').forEach(m => m.remove());
-
-    const menu = document.createElement('div');
-    menu.className = 'context-menu';
-    menu.innerHTML = `
-        <button class="context-menu-item" data-action="rename">
-            <svg class="icon-sm" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-            Rename
-        </button>
-        <div class="context-menu-divider"></div>
-        <button class="context-menu-item danger" data-action="close">
-            <svg class="icon-sm" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-            Delete Tab
-        </button>
-    `;
-
-    document.body.appendChild(menu);
-
-    // Clamp position so menu stays inside viewport
-    const mw = menu.offsetWidth;
-    const mh = menu.offsetHeight;
-    const x = Math.min(e.clientX, window.innerWidth - mw - 4);
-    const y = Math.min(e.clientY, window.innerHeight - mh - 4);
-    menu.style.left = Math.max(0, x) + 'px';
-    menu.style.top = Math.max(0, y) + 'px';
-
-    menu.querySelectorAll('[data-action]').forEach(btn => {
-        btn.addEventListener('click', () => {
-            menu.remove();
-            switch (btn.dataset.action) {
-                case 'rename': renameTab(tab); break;
-                case 'close': closeTab(tab.id); break;
-            }
-        });
-    });
-
-    // Close on click outside
-    setTimeout(() => {
-        document.addEventListener('click', function handler() {
-            menu.remove();
-            document.removeEventListener('click', handler);
-        });
-    }, 10);
-}
-
-function renameTab(tab) {
-    const name = prompt('Rename tab:', tab.title);
-    if (name && name.trim()) {
-        tab.title = name.trim();
-        saveTabs();
-        renderSidebar();
-        updateView();
+    const name = $("#account-name").value.trim();
+    if (!name) return;
+    const save = e.submitter;
+    save.disabled = true;
+    try {
+      const next = tabs.map((t) =>
+        t.id === renameId ? { ...t, title: name } : t,
+      );
+      await invoke("save_tabs", { tabs: next });
+      tabs = next;
+      render();
+      $("#rename-dialog").close();
+    } catch (error) {
+      toast(String(error), "error");
+    } finally {
+      save.disabled = false;
     }
-}
-
-// ── Sidebar Actions ──────────────────────────────────────────
-function initSidebarActions() {
-    addTabBtn.addEventListener('click', addTab);
-    $('#empty-add-btn').addEventListener('click', addTab);
-    $('#btn-notes').addEventListener('click', openNotesWindow);
-    $('#btn-settings').addEventListener('click', openSettingsWindow);
-    $('#btn-theme').addEventListener('click', toggleTheme);
-    $('#btn-style').addEventListener('click', cycleStyle);
-}
-
-// ── Window Resize Handler ────────────────────────────────────
-function initResizeHandler() {
-    let resizeTimer;
-    window.addEventListener('resize', () => {
-        clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => {
-            invoke('resize_whatsapp_tabs').catch(e => console.error('Resize tabs:', e));
-        }, 50);
+  };
+  $("#cancel-rename").onclick = () => $("#rename-dialog").close();
+  function closeAccount(tab) {
+    return protectedDialog(async () => {
+      if (
+        !(await UI.confirm({
+          title: "Remove " + tab.title + "?",
+          message:
+            "This removes the account from your workspace. Its saved session stays on this device.",
+          confirmText: "Remove account",
+          danger: true,
+        }))
+      )
+        return;
+      await invoke("close_whatsapp_tab", { tabId: tab.id });
+      const next = tabs.filter((t) => t.id !== tab.id);
+      await invoke("save_tabs", { tabs: next });
+      tabs = next;
+      if (activeId === tab.id) activeId = tabs[0]?.id || null;
+      render();
     });
-}
-
-// ── Window Openers ───────────────────────────────────────────
-async function openNotesWindow() {
-    try {
-        const existing = await WebviewWindow.getByLabel('notes');
-        if (existing) { await existing.show(); await existing.setFocus(); return; }
-        new WebviewWindow('notes', {
-            url: 'notes.html', title: 'MWA - Notes',
-            width: 600, height: 500, center: true, resizable: true,
-        });
-    } catch (e) { console.error('Notes window:', e); }
-}
-
-async function openSettingsWindow() {
-    try {
-        const existing = await WebviewWindow.getByLabel('settings');
-        if (existing) { await existing.show(); await existing.setFocus(); return; }
-        new WebviewWindow('settings', {
-            url: 'settings.html', title: 'MWA - Settings',
-            width: 500, height: 600, center: true, resizable: true,
-        });
-    } catch (e) { console.error('Settings window:', e); }
-}
-
-// ── Theme ────────────────────────────────────────────────────
-function initTheme() {
-    const theme = localStorage.getItem('mwa-theme') || 'dark';
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-}
-
-function toggleTheme() {
-    const isDark = document.documentElement.classList.toggle('dark');
-    localStorage.setItem('mwa-theme', isDark ? 'dark' : 'light');
-}
-
-// ── Style ────────────────────────────────────────────────────
-const STYLES = ['default', 'mint', 'ocean', 'sunset'];
-
-function initStyle() {
-    const style = localStorage.getItem('mwa-style') || 'default';
-    applyStyle(style);
-}
-
-function cycleStyle() {
-    const current = localStorage.getItem('mwa-style') || 'default';
-    const next = STYLES[(STYLES.indexOf(current) + 1) % STYLES.length];
-    applyStyle(next);
-    localStorage.setItem('mwa-style', next);
-    toast(`Style: ${next.charAt(0).toUpperCase() + next.slice(1)}`, 'info');
-}
-
-function applyStyle(style) {
-    STYLES.forEach(s => document.documentElement.classList.remove('style-' + s));
-    if (style !== 'default') document.documentElement.classList.add('style-' + style);
-}
-
-// ── Clock ────────────────────────────────────────────────────
-function initClock() {
-    const update = () => {
-        clockEl.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    };
-    update();
-    setInterval(update, 1000);
-}
-
-// ── Network ──────────────────────────────────────────────────
-function initNetwork() {
-    const update = () => {
-        const online = navigator.onLine;
-        networkStatus.className = 'status-pill ' + (online ? 'online' : 'offline');
-        networkStatus.querySelector('.status-text').textContent = online ? 'Online' : 'Offline';
-    };
-    update();
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-}
-
-// ── Keyboard ─────────────────────────────────────────────────
-function initKeyboard() {
-    document.addEventListener('keydown', (e) => {
-        if (isLocked) return;
-        if (e.ctrlKey && e.key === 't') { e.preventDefault(); addTab(); }
-        if (e.ctrlKey && e.key === 'w') { e.preventDefault(); if (activeTabId) closeTab(activeTabId); }
-        if (e.ctrlKey && e.key === 'Tab') {
-            e.preventDefault();
-            if (tabs.length < 2) return;
-            const idx = tabs.findIndex(t => t.id === activeTabId);
-            const next = e.shiftKey ? (idx - 1 + tabs.length) % tabs.length : (idx + 1) % tabs.length;
-            selectTab(tabs[next].id);
-        }
-        if (e.ctrlKey && e.key >= '1' && e.key <= '9') {
-            e.preventDefault();
-            const idx = parseInt(e.key) - 1;
-            if (idx < tabs.length) selectTab(tabs[idx].id);
-        }
+  }
+  function removeMenu() {
+    document.querySelector(".context-menu")?.remove();
+  }
+  function showMenu(e, tab) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (locked || busy || overlay) return;
+    removeMenu();
+    const menu = document.createElement("div");
+    menu.className = "context-menu";
+    menu.setAttribute("role", "menu");
+    for (const [label, name, action] of [
+      ["Rename", "edit", () => rename(tab)],
+      ["Remove account", "trash", () => closeAccount(tab)],
+    ]) {
+      const b = document.createElement("button");
+      b.className = "context-menu-item" + (name === "trash" ? " danger" : "");
+      b.setAttribute("role", "menuitem");
+      b.innerHTML = icon(name);
+      b.append(document.createTextNode(label));
+      b.onclick = () => {
+        removeMenu();
+        action();
+      };
+      menu.append(b);
+    }
+    document.body.append(menu);
+    menu.style.top =
+      Math.max(8, Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)) +
+      "px";
+    menu.querySelector("button").focus();
+  }
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".context-menu")) removeMenu();
+  });
+  async function openWindow(name) {
+    if (UI.preview) {
+      window.open(name + ".html", name);
+      return;
+    }
+    const { WebviewWindow } = window.__TAURI__.webviewWindow;
+    const existing = await WebviewWindow.getByLabel(name);
+    if (existing) {
+      await existing.show();
+      await existing.setFocus();
+      return;
+    }
+    const w = new WebviewWindow(name, {
+      url: name + ".html",
+      title: "MWA · " + name,
+      width: name === "notes" ? 600 : 500,
+      height: name === "notes" ? 500 : 600,
+      center: true,
+      resizable: true,
     });
-}
-
-// ── Toast ────────────────────────────────────────────────────
-function toast(message, type = 'info') {
-    const el = document.createElement('div');
-    el.className = `toast ${type}`;
-    el.textContent = message;
-    toastContainer.appendChild(el);
-    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 3000);
-}
+    w.once("tauri://error", (e) => toast(String(e.payload), "error"));
+  }
+  $("#add-tab-btn").onclick = $("#empty-add-btn").onclick = () => run(add);
+  $("#retry-account").onclick = () => run(() => select(activeId));
+  $("#rename-active").onclick = () =>
+    rename(tabs.find((t) => t.id === activeId));
+  $("#btn-notes").onclick = () => run(() => openWindow("notes"));
+  $("#btn-settings").onclick = () => run(() => openWindow("settings"));
+  UI.appearance($("#appearance-panel"));
+  $("#btn-style").onclick = () => {
+    const hidden = $("#appearance-panel").classList.toggle("hidden");
+    $("#btn-style").setAttribute("aria-expanded", String(!hidden));
+  };
+  $("#lock-toggle-pw").onclick = () => {
+    const input = $("#lock-password");
+    input.type = input.type === "password" ? "text" : "password";
+    $("#lock-toggle-pw").setAttribute(
+      "aria-label",
+      input.type === "password" ? "Show password" : "Hide password",
+    );
+  };
+  $("#lockscreen-form").onsubmit = async (e) => {
+    e.preventDefault();
+    e.submitter.disabled = true;
+    try {
+      if (
+        !(await invoke("verify_password", {
+          password: $("#lock-password").value,
+        }))
+      )
+        throw new Error("Incorrect password. Please try again.");
+      locked = false;
+      $("#lock-password").value = "";
+      $("#lock-error").classList.add("hidden");
+      $("#lockscreen-overlay").classList.add("hidden");
+      $("#workspace").inert = false;
+      // select() already shows its own error + retry in the account area
+      if (activeId) select(activeId).catch((err) => toast(String(err), "error"));
+    } catch (error) {
+      $("#lock-error").textContent = String(error).replace(/^Error: /, "");
+      $("#lock-error").classList.remove("hidden");
+      $("#lock-password").value = "";
+      $("#lock-password").focus();
+    } finally {
+      e.submitter.disabled = false;
+    }
+  };
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") removeMenu();
+    if (locked || overlay || busy || e.target.matches("input,textarea,select"))
+      return;
+    if (!e.ctrlKey) return;
+    const key = e.key.toLowerCase();
+    if (["t", "w", "tab"].includes(key) || /^[1-9]$/.test(key))
+      e.preventDefault();
+    if (key === "t") run(add);
+    if (key === "w" && activeId)
+      closeAccount(tabs.find((t) => t.id === activeId));
+    if (key === "tab" && tabs.length) {
+      const i = tabs.findIndex((t) => t.id === activeId);
+      run(() =>
+        select(
+          tabs[(i + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length].id,
+        ),
+      );
+    }
+    if (/^[1-9]$/.test(key) && tabs[Number(key) - 1])
+      run(() => select(tabs[Number(key) - 1].id));
+  });
+  const clock = () => {
+    $("#clock").textContent = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+  clock();
+  setInterval(clock, 30000);
+  const network = () => {
+    $("#network-status").classList.toggle("offline", !navigator.onLine);
+    $("#network-status .status-text").textContent = navigator.onLine
+      ? "Online"
+      : "Offline";
+  };
+  network();
+  window.addEventListener("online", network);
+  window.addEventListener("offline", network);
+  let resize;
+  window.addEventListener("resize", () => {
+    clearTimeout(resize);
+    resize = setTimeout(
+      () =>
+        invoke("resize_whatsapp_tabs").catch((e) => toast(String(e), "error")),
+      50,
+    );
+  });
+  async function init() {
+    $("#workspace").inert = true;
+    try {
+      await invoke("hide_all_whatsapp_tabs");
+      const enabled = await invoke("is_lockscreen_enabled");
+      tabs = await invoke("load_tabs");
+      activeId = tabs[0]?.id || null;
+      render();
+      locked = enabled;
+      if (locked) {
+        $("#lockscreen-overlay").classList.remove("hidden");
+        $("#lock-password").focus();
+      } else {
+        $("#workspace").inert = false;
+        if (activeId) await select(activeId);
+      }
+    } catch (e) {
+      toast("Workspace could not load: " + e, "error");
+      $("#workspace").inert = false;
+      $("#account-state").classList.remove("hidden");
+      $("#empty-state").classList.add("hidden");
+      $("#account-state-title").textContent = "Workspace unavailable";
+      $("#account-state-description").textContent =
+        "Accounts remain hidden until settings can be loaded.";
+      // stays locked (fail-closed); retry re-runs init from scratch
+      $("#retry-account").onclick = () => location.reload();
+      $("#retry-account").classList.remove("hidden");
+    }
+  }
+  init();
+})();

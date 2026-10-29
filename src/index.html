@@ -1,93 +1,176 @@
-<!DOCTYPE html>
-<html lang="en" class="dark">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MWA - Multi WhatsApp</title>
-    <link rel="stylesheet" href="assets/css/styles.css">
-</head>
-<body class="mwa-shell">
-    <!-- Lockscreen -->
-    <div id="lockscreen-overlay" class="lockscreen-overlay hidden">
-        <div class="lockscreen-card">
-            <div class="lockscreen-logo"><img src="assets/images/logo.png" alt="MWA"></div>
-            <h2 class="lockscreen-title">MWA Locked</h2>
-            <p class="lockscreen-subtitle">Enter your password to continue</p>
-            <form id="lockscreen-form" class="lockscreen-form">
-                <div class="input-group">
-                    <input type="password" id="lock-password" placeholder="Password" autocomplete="off">
-                    <button type="button" id="lock-toggle-pw" class="input-toggle">
-                        <svg class="icon-sm" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-                    </button>
-                </div>
-                <p id="lock-error" class="input-error hidden">Incorrect password</p>
-                <button type="submit" class="btn-primary btn-full">Unlock</button>
-            </form>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MWA · Your workspace</title>
+    <link rel="stylesheet" href="assets/css/styles.css" />
+    <script src="assets/js/ui.js"></script>
+  </head>
+  <body class="mwa-shell">
+    <div class="app-layout" id="workspace">
+      <aside class="sidebar" aria-label="Workspace navigation">
+        <a class="brand" href="index.html" aria-label="MWA home"
+          ><span class="brand-mark">m<span>wa</span></span
+          ><span class="brand-caption">Multi WhatsApp</span></a
+        >
+        <div class="sidebar-heading">
+          <span>Accounts</span><span id="account-count">0</span>
         </div>
-    </div>
-
-    <!-- App Layout -->
-    <div class="app-layout">
-        <!-- Sidebar -->
-        <aside class="sidebar">
-            <div class="sidebar-logo"><div class="logo-badge">M</div></div>
-            <div class="sidebar-tabs" id="sidebar-tabs"></div>
-            <button id="add-tab-btn" class="sidebar-add-btn" title="New Tab (Ctrl+T)">
-                <svg class="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+        <div
+          id="sidebar-tabs"
+          class="sidebar-tabs"
+          aria-label="WhatsApp accounts"
+        ></div>
+        <button id="add-tab-btn" class="add-account">
+          <span data-icon="plus"></span>Add account
+        </button>
+        <div class="sidebar-bottom">
+          <button id="btn-notes" class="sidebar-action">
+            <span data-icon="note"></span>Notes<span
+              class="nav-arrow"
+              data-icon="chevron"
+            ></span>
+          </button>
+          <button id="btn-style" class="sidebar-action" aria-expanded="false">
+            <span data-icon="palette"></span>Appearance<span
+              class="nav-arrow"
+              data-icon="chevron"
+            ></span>
+          </button>
+          <div id="appearance-panel" class="sidebar-appearance hidden"></div>
+          <button id="btn-settings" class="sidebar-action">
+            <span data-icon="settings"></span>Settings<span
+              class="nav-arrow"
+              data-icon="chevron"
+            ></span>
+          </button>
+          <div class="sidebar-footer">
+            <span class="status-dot"></span>Separate saved sessions.
+          </div>
+        </div>
+      </aside>
+      <main class="main-content">
+        <header class="topbar">
+          <div class="topbar-left">
+            <span class="workspace-symbol" data-icon="note"></span>
+            <h1 id="active-tab-title">Your workspace</h1>
+          </div>
+          <div class="topbar-right">
+            <button
+              id="rename-active"
+              class="icon-button hidden"
+              aria-label="Rename active account"
+              title="Rename account"
+            >
+              <span data-icon="edit"></span>
             </button>
-            <div class="sidebar-spacer"></div>
-            <div class="sidebar-bottom">
-                <button id="btn-notes" class="sidebar-action" title="Notes">
-                    <svg class="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-                </button>
-                <button id="btn-theme" class="sidebar-action" title="Toggle Theme">
-                    <svg class="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
-                </button>
-                <button id="btn-style" class="sidebar-action" title="Change Style">
-                    <svg class="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"/></svg>
-                </button>
-                <button id="btn-settings" class="sidebar-action" title="Settings">
-                    <svg class="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-                </button>
+            <div id="network-status" class="status-pill">
+              <span class="status-dot"></span
+              ><span class="status-text">Online</span>
             </div>
-        </aside>
-
-        <!-- Main Content -->
-        <main class="main-content">
-            <header class="topbar">
-                <div class="topbar-left">
-                    <h1 class="topbar-title" id="active-tab-title">MWA - Multi WhatsApp</h1>
-                </div>
-                <div class="topbar-right">
-                    <div class="status-pill online" id="network-status">
-                        <span class="status-dot"></span>
-                        <span class="status-text">Online</span>
-                    </div>
-                    <span class="clock" id="clock"></span>
-                </div>
-            </header>
-
-            <div class="content-area" id="content-area">
-                <!-- Empty State (visible when no tab is active; WhatsApp webviews layer on top) -->
-                <div id="empty-state" class="empty-state">
-                    <div class="empty-icon"><img src="assets/images/logo.png" alt="MWA"></div>
-                    <h2>Welcome to MWA</h2>
-                    <p>Multi WhatsApp Web Manager</p>
-                    <button id="empty-add-btn" class="btn-primary">
-                        <svg class="icon-sm" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                        Add WhatsApp Account
-                    </button>
-                    <div class="shortcuts-hint">
-                        <span><kbd>Ctrl</kbd>+<kbd>T</kbd> New tab</span>
-                        <span><kbd>Ctrl</kbd>+<kbd>Tab</kbd> Switch</span>
-                        <span><kbd>Ctrl</kbd>+<kbd>W</kbd> Close</span>
-                    </div>
-                </div>
+            <time id="clock"></time>
+          </div>
+        </header>
+        <section class="content-area">
+          <div id="empty-state" class="welcome">
+            <div class="welcome-content">
+              <div class="welcome-symbol" data-icon="note"></div>
+              <h2>All your accounts.<br />Room to focus.</h2>
+              <p>
+                Keep your WhatsApp accounts together,<br />without mixing your
+                conversations.
+              </p>
+              <button id="empty-add-btn" class="btn-primary">
+                Add your first account<span data-icon="arrow"></span>
+              </button>
+              <div class="setup-caption">
+                <span data-icon="lock"></span>Each account gets its own saved
+                session.
+              </div>
             </div>
-        </main>
+            <div class="welcome-bottom">
+              <div>
+                <strong>Make yourself at home</strong
+                ><span>Add an account, then scan the QR code in WhatsApp.</span>
+              </div>
+              <div class="shortcuts-hint">
+                <span><kbd>Ctrl T</kbd> New account</span
+                ><span><kbd>Ctrl Tab</kbd> Switch</span>
+              </div>
+            </div>
+          </div>
+          <div id="account-state" class="account-state hidden">
+            <span data-icon="lock"></span>
+            <h2 id="account-state-title">Opening your account…</h2>
+            <p id="account-state-description">
+              Your saved session will appear here.
+            </p>
+            <button id="retry-account" class="btn-ghost hidden">
+              Try again
+            </button>
+          </div>
+        </section>
+      </main>
     </div>
-
-    <div id="toast-container" class="toast-container"></div>
+    <div id="lockscreen-overlay" class="lockscreen-overlay hidden">
+      <section class="lockscreen-card">
+        <span class="brand-mark">m<span>wa</span></span>
+        <div class="lockscreen-heading">
+          <span data-icon="lock"></span>
+          <h1>A moment of privacy.</h1>
+          <p>Enter your workspace password to continue.</p>
+        </div>
+        <form id="lockscreen-form">
+          <label class="form-label" for="lock-password">Password</label>
+          <div class="input-group">
+            <input
+              id="lock-password"
+              class="form-input"
+              type="password"
+              required
+              autocomplete="current-password"
+            /><button
+              id="lock-toggle-pw"
+              class="input-toggle"
+              type="button"
+              aria-label="Show password"
+            >
+              <span data-icon="eye"></span>
+            </button>
+          </div>
+          <p id="lock-error" class="input-error hidden" role="alert"></p>
+          <button class="btn-primary btn-full" type="submit">
+            Open workspace<span data-icon="arrow"></span>
+          </button>
+        </form>
+        <p class="lockscreen-footnote">
+          Your conversations stay out of view while locked.
+        </p>
+      </section>
+    </div>
+    <dialog id="rename-dialog" class="modal-card">
+      <form id="rename-form">
+        <h2>Name this account</h2>
+        <p class="dialog-description">
+          Choose a name that is easy to spot in your sidebar.
+        </p>
+        <label for="account-name" class="form-label">Account name</label
+        ><input
+          id="account-name"
+          class="form-input"
+          required
+          maxlength="80"
+          autocomplete="off"
+        />
+        <div class="modal-actions">
+          <button id="cancel-rename" class="btn-ghost" type="button">
+            Cancel</button
+          ><button class="btn-primary" type="submit">Save name</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
     <script src="assets/js/app.js"></script>
-</body>
+  </body>
 </html>

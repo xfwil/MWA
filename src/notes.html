@@ -1,50 +1,99 @@
-<!DOCTYPE html>
-<html lang="en" class="dark">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MWA - Notes</title>
-    <link rel="stylesheet" href="assets/css/styles.css">
-</head>
-<body class="page-shell">
-    <div class="page-container">
-        <div class="page-header">
-            <h1>Notes</h1>
-            <div class="page-header-actions">
-                <input type="text" id="note-search" class="search-input" placeholder="Search...">
-                <button id="add-note-btn" class="btn-primary">+ Add</button>
-            </div>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Notes · MWA</title>
+    <link rel="stylesheet" href="assets/css/styles.css" />
+  </head>
+  <body class="page-shell notes-page">
+    <main class="page-container">
+      <header class="page-header">
+        <div>
+          <h1>Notes</h1>
+          <p id="notes-count" class="page-subtitle" role="status">
+            Loading your notes…
+          </p>
         </div>
-        <div id="notes-list"></div>
-        <div id="notes-empty" class="notes-empty hidden">
-            <p>No notes yet</p>
-            <p>Click "+ Add" to create one</p>
+        <button id="add-note-btn" class="btn-primary" type="button" disabled>
+          <span data-icon="plus" aria-hidden="true"></span>Add note
+        </button>
+      </header>
+      <div class="notes-toolbar">
+        <label class="notes-search" for="note-search">
+          <span data-icon="search" aria-hidden="true"></span>
+          <input
+            type="search"
+            id="note-search"
+            class="form-input"
+            placeholder="Search notes"
+            aria-label="Search notes by title or content"
+            disabled
+          />
+        </label>
+      </div>
+      <section
+        id="notes-list"
+        class="notes-list"
+        aria-label="Saved notes"
+        aria-busy="true"
+      ></section>
+      <section id="notes-empty" class="empty-panel" aria-live="polite">
+        <span data-icon="note" aria-hidden="true"></span>
+        <h2 id="notes-state-title">Loading notes</h2>
+        <p id="notes-state-message">Your saved notes will appear here.</p>
+        <button id="notes-state-action" class="btn-ghost hidden" type="button">
+          Try again
+        </button>
+      </section>
+    </main>
+    <dialog id="note-modal" class="modal-card" aria-labelledby="modal-title">
+      <div class="modal-header">
+        <h2 id="modal-title">Add note</h2>
+        <button
+          id="modal-close"
+          class="icon-button"
+          type="button"
+          aria-label="Close note editor"
+        >
+          <span data-icon="close" aria-hidden="true"></span>
+        </button>
+      </div>
+      <form id="note-form" class="modal-form">
+        <div>
+          <label class="form-label" for="note-title">Title</label>
+          <input
+            type="text"
+            id="note-title"
+            class="form-input"
+            required
+            placeholder="Note title"
+            autofocus
+          />
         </div>
-    </div>
-
-    <!-- Modal -->
-    <div id="note-modal" class="modal-overlay hidden">
-        <div class="modal-card">
-            <h3 id="modal-title" class="modal-title">Add Note</h3>
-            <form id="note-form" class="modal-form">
-                <input type="hidden" id="note-id">
-                <div>
-                    <label class="form-label">Title</label>
-                    <input type="text" id="note-title" class="form-input" required placeholder="Note title">
-                </div>
-                <div>
-                    <label class="form-label">Content</label>
-                    <textarea id="note-content" class="form-input" rows="5" required placeholder="Write something..."></textarea>
-                </div>
-                <div class="modal-actions">
-                    <button type="button" id="modal-cancel" class="btn-ghost">Cancel</button>
-                    <button type="submit" class="btn-primary">Save</button>
-                </div>
-            </form>
+        <div>
+          <label class="form-label" for="note-content">Content</label>
+          <textarea
+            id="note-content"
+            class="form-input note-editor"
+            rows="7"
+            required
+            placeholder="Write your note"
+          ></textarea>
         </div>
-    </div>
-
-    <div id="toast-container" class="toast-container"></div>
+        <p id="note-save-error" class="input-error hidden" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" id="modal-cancel" class="btn-ghost">
+            Cancel
+          </button>
+          <button type="submit" id="note-save" class="btn-primary">
+            Save note
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+    <script src="assets/js/ui.js"></script>
     <script src="assets/js/notes.js"></script>
-</body>
+  </body>
 </html>
