@@ -56,6 +56,41 @@
     $("#empty-state").classList.toggle("hidden", !!activeId);
     $("#account-state").classList.toggle("hidden", !activeId);
     $("#rename-active").classList.toggle("hidden", !activeId);
+    $("#zoom-controls").classList.toggle("hidden", !activeId);
+    showZoom();
+  }
+  // ── Per-account zoom (saved across restarts) ──
+  const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+  let zooms = {};
+  try {
+    zooms = JSON.parse(localStorage.getItem("mwa-zoom") || "{}") || {};
+  } catch {}
+  const getZoom = (id) => Number(zooms[id]) || 1;
+  function saveZoom(id, zoom) {
+    if (zoom === 1) delete zooms[id];
+    else zooms[id] = zoom;
+    try {
+      localStorage.setItem("mwa-zoom", JSON.stringify(zooms));
+    } catch {}
+  }
+  function showZoom() {
+    $("#zoom-reset").textContent =
+      Math.round((activeId ? getZoom(activeId) : 1) * 100) + "%";
+  }
+  async function setZoom(zoom) {
+    if (!activeId || locked || overlay) return;
+    zoom = Math.round(Math.min(5, Math.max(0.25, zoom)) * 100) / 100;
+    saveZoom(activeId, zoom);
+    showZoom();
+    await invoke("set_whatsapp_zoom", { tabId: activeId, zoom });
+  }
+  function stepZoom(direction) {
+    const current = getZoom(activeId);
+    const next =
+      direction > 0
+        ? ZOOM_STEPS.find((z) => z > current + 0.001)
+        : [...ZOOM_STEPS].reverse().find((z) => z < current - 0.001);
+    return setZoom(next ?? current);
   }
   async function select(id) {
     if (locked || overlay) return;
@@ -74,7 +109,11 @@
       : "Your saved session will appear here.";
     try {
       await invoke("hide_all_whatsapp_tabs");
-      await invoke("open_whatsapp_tab", { tabId: id, title: tab.title });
+      await invoke("open_whatsapp_tab", {
+        tabId: id,
+        title: tab.title,
+        zoom: getZoom(id),
+      });
       await invoke("switch_whatsapp_tab", { tabId: id });
     } catch (e) {
       $("#account-state-title").textContent = "Could not open this account";
@@ -168,6 +207,7 @@
       const next = tabs.filter((t) => t.id !== tab.id);
       await invoke("save_tabs", { tabs: next });
       tabs = next;
+      saveZoom(tab.id, 1);
       if (activeId === tab.id) activeId = tabs[0]?.id || null;
       render();
     });
@@ -191,7 +231,11 @@
       b.className = "context-menu-item" + (name === "trash" ? " danger" : "");
       b.setAttribute("role", "menuitem");
       b.innerHTML = icon(name);
-      b.append(document.createTextNode(label));
+      b.title = label;
+      const text = document.createElement("span");
+      text.className = "nav-label";
+      text.textContent = label;
+      b.append(text);
       b.onclick = () => {
         removeMenu();
         action();
@@ -236,9 +280,56 @@
   $("#btn-notes").onclick = () => run(() => openWindow("notes"));
   $("#btn-settings").onclick = () => run(() => openWindow("settings"));
   UI.appearance($("#appearance-panel"));
-  $("#btn-style").onclick = () => {
-    const hidden = $("#appearance-panel").classList.toggle("hidden");
-    $("#btn-style").setAttribute("aria-expanded", String(!hidden));
+  // ── Collapsible sidebar ──
+  let collapsed = false;
+  try {
+    collapsed = localStorage.getItem("mwa-sidebar-collapsed") === "1";
+  } catch {}
+  function setAppearanceOpen(open) {
+    $("#appearance-panel").classList.toggle("hidden", !open);
+    $("#btn-style").setAttribute("aria-expanded", String(open));
+  }
+  function applySidebar() {
+    document.documentElement.classList.toggle("sidebar-collapsed", collapsed);
+    const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+    const btn = $("#toggle-sidebar");
+    btn.setAttribute("aria-label", label);
+    btn.setAttribute("aria-expanded", String(!collapsed));
+    btn.title = label + " (Ctrl+B)";
+    if (collapsed) setAppearanceOpen(false);
+    removeMenu();
+    // Native WhatsApp webviews sit beside the sidebar; tell Rust the new width.
+    const width = Math.round($(".sidebar").getBoundingClientRect().width);
+    return invoke("resize_whatsapp_tabs", { sidebarWidth: width });
+  }
+  function toggleSidebar(force) {
+    collapsed = typeof force === "boolean" ? force : !collapsed;
+    try {
+      localStorage.setItem("mwa-sidebar-collapsed", collapsed ? "1" : "0");
+    } catch {}
+    return applySidebar().catch((e) => toast(String(e), "error"));
+  }
+  const zoomAction = (fn) => () => fn().catch((e) => toast(String(e), "error"));
+  $("#zoom-in").onclick = zoomAction(() => stepZoom(1));
+  $("#zoom-out").onclick = zoomAction(() => stepZoom(-1));
+  $("#zoom-reset").onclick = zoomAction(() => setZoom(1));
+  // Ctrl+scroll / Ctrl +/-/0 inside WhatsApp change zoom natively; keep it saved.
+  window.__TAURI__?.event?.listen("wa-zoom-changed", ({ payload }) => {
+    const zoom = Math.round(payload.zoom * 100) / 100;
+    if (!tabs.some((t) => t.id === payload.tabId)) return;
+    saveZoom(payload.tabId, zoom);
+    if (payload.tabId === activeId) showZoom();
+  });
+  $("#toggle-sidebar").onclick = () => {
+    if (!locked && !overlay) toggleSidebar();
+  };
+  $("#btn-style").onclick = async () => {
+    if (collapsed) {
+      await toggleSidebar(false);
+      setAppearanceOpen(true);
+      return;
+    }
+    setAppearanceOpen($("#appearance-panel").classList.contains("hidden"));
   };
   $("#lock-toggle-pw").onclick = () => {
     const input = $("#lock-password");
@@ -280,8 +371,12 @@
       return;
     if (!e.ctrlKey) return;
     const key = e.key.toLowerCase();
-    if (["t", "w", "tab"].includes(key) || /^[1-9]$/.test(key))
+    if (["t", "w", "b", "tab", "=", "+", "-", "0"].includes(key) || /^[1-9]$/.test(key))
       e.preventDefault();
+    if (key === "=" || key === "+") stepZoom(1).catch((e) => toast(String(e), "error"));
+    if (key === "-") stepZoom(-1).catch((e) => toast(String(e), "error"));
+    if (key === "0") setZoom(1).catch((e) => toast(String(e), "error"));
+    if (key === "b") toggleSidebar();
     if (key === "t") run(add);
     if (key === "w" && activeId)
       closeAccount(tabs.find((t) => t.id === activeId));
@@ -325,6 +420,7 @@
   async function init() {
     $("#workspace").inert = true;
     try {
+      await applySidebar();
       await invoke("hide_all_whatsapp_tabs");
       const enabled = await invoke("is_lockscreen_enabled");
       tabs = await invoke("load_tabs");

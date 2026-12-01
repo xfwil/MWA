@@ -1016,6 +1016,109 @@ kbd {
   justify-content: space-between;
   gap: 16px;
 }
+/* ── Zoom controls ── */
+.zoom-controls {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.zoom-button,
+.zoom-level {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+.zoom-button {
+  width: 28px;
+}
+.zoom-button .icon {
+  width: 14px;
+  height: 14px;
+}
+.zoom-level {
+  min-width: 44px;
+  padding: 0 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  border-inline: 1px solid var(--border);
+}
+.zoom-button:hover,
+.zoom-level:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+/* ── Collapsed sidebar (icon rail) ── */
+.sidebar-toggle {
+  margin-left: -10px;
+  color: var(--text-secondary);
+}
+html.sidebar-collapsed {
+  --sidebar-w: 64px;
+}
+.sidebar-collapsed .sidebar {
+  padding: 0 8px 12px;
+  align-items: stretch;
+}
+.sidebar-collapsed .brand {
+  padding: 14px 0 20px;
+  text-align: center;
+}
+.sidebar-collapsed .brand-mark > span,
+.sidebar-collapsed .brand-caption,
+.sidebar-collapsed .sidebar-heading,
+.sidebar-collapsed .account-label,
+.sidebar-collapsed .account-menu-button,
+.sidebar-collapsed .nav-label,
+.sidebar-collapsed .nav-arrow {
+  display: none;
+}
+.sidebar-collapsed .sidebar-tabs {
+  scrollbar-width: none;
+}
+.sidebar-collapsed .account-row {
+  min-height: 46px;
+}
+.sidebar-collapsed .account-button {
+  justify-content: center;
+  padding: 8px 0;
+}
+.sidebar-collapsed .add-account,
+.sidebar-collapsed .sidebar-action {
+  justify-content: center;
+  padding: 12px 0;
+}
+.sidebar-collapsed .sidebar-footer {
+  justify-content: center;
+  margin: 24px 0 0;
+}
+.sidebar-collapsed .context-menu {
+  width: calc(var(--sidebar-w) - 16px);
+  padding: 4px;
+}
+.sidebar-collapsed .context-menu-item {
+  justify-content: center;
+  padding: 10px 0;
+}
+/* The WhatsApp webview covers the main area, so toasts move into the topbar. */
+.sidebar-collapsed .mwa-shell .toast-container {
+  top: 4px;
+  bottom: auto;
+  left: calc(var(--sidebar-w) + 56px);
+  right: 160px;
+  width: auto;
+  max-width: none;
+}
+.sidebar-collapsed .mwa-shell .toast {
+  padding: 10px 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 @media (max-width: 900px) {
   .welcome {
     padding: 32px;

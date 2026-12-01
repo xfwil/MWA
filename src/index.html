@@ -22,41 +22,88 @@
           class="sidebar-tabs"
           aria-label="WhatsApp accounts"
         ></div>
-        <button id="add-tab-btn" class="add-account">
-          <span data-icon="plus"></span>Add account
+        <button id="add-tab-btn" class="add-account" title="Add account">
+          <span data-icon="plus"></span><span class="nav-label">Add account</span>
         </button>
         <div class="sidebar-bottom">
-          <button id="btn-notes" class="sidebar-action">
-            <span data-icon="note"></span>Notes<span
+          <button id="btn-notes" class="sidebar-action" title="Notes">
+            <span data-icon="note"></span><span class="nav-label">Notes</span><span
               class="nav-arrow"
               data-icon="chevron"
             ></span>
           </button>
-          <button id="btn-style" class="sidebar-action" aria-expanded="false">
-            <span data-icon="palette"></span>Appearance<span
+          <button
+            id="btn-style"
+            class="sidebar-action"
+            aria-expanded="false"
+            title="Appearance"
+          >
+            <span data-icon="palette"></span
+            ><span class="nav-label">Appearance</span><span
               class="nav-arrow"
               data-icon="chevron"
             ></span>
           </button>
           <div id="appearance-panel" class="sidebar-appearance hidden"></div>
-          <button id="btn-settings" class="sidebar-action">
-            <span data-icon="settings"></span>Settings<span
+          <button id="btn-settings" class="sidebar-action" title="Settings">
+            <span data-icon="settings"></span
+            ><span class="nav-label">Settings</span><span
               class="nav-arrow"
               data-icon="chevron"
             ></span>
           </button>
           <div class="sidebar-footer">
-            <span class="status-dot"></span>Separate saved sessions.
+            <span class="status-dot"></span
+            ><span class="nav-label">Separate saved sessions.</span>
           </div>
         </div>
       </aside>
       <main class="main-content">
         <header class="topbar">
           <div class="topbar-left">
-            <span class="workspace-symbol" data-icon="note"></span>
+            <button
+              id="toggle-sidebar"
+              class="icon-button sidebar-toggle"
+              aria-label="Collapse sidebar"
+              aria-expanded="true"
+              title="Collapse sidebar (Ctrl+B)"
+            >
+              <span data-icon="sidebar"></span>
+            </button>
             <h1 id="active-tab-title">Your workspace</h1>
           </div>
           <div class="topbar-right">
+            <div
+              id="zoom-controls"
+              class="zoom-controls hidden"
+              role="group"
+              aria-label="Zoom"
+            >
+              <button
+                id="zoom-out"
+                class="zoom-button"
+                aria-label="Zoom out"
+                title="Zoom out (Ctrl+-)"
+              >
+                <span data-icon="minus"></span>
+              </button>
+              <button
+                id="zoom-reset"
+                class="zoom-level"
+                aria-label="Reset zoom"
+                title="Reset zoom (Ctrl+0)"
+              >
+                100%
+              </button>
+              <button
+                id="zoom-in"
+                class="zoom-button"
+                aria-label="Zoom in"
+                title="Zoom in (Ctrl++)"
+              >
+                <span data-icon="plus"></span>
+              </button>
+            </div>
             <button
               id="rename-active"
               class="icon-button hidden"

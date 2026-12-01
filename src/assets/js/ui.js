@@ -2,6 +2,7 @@
   "use strict";
   const paths = {
     plus: "M12 5v14M5 12h14",
+    minus: "M5 12h14",
     search: "m20 20-4-4M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",
     note: "M8 3H5v18h14V8l-5-5H8m6 0v5h5M8 12h8m-8 4h6",
     settings:
@@ -22,6 +23,7 @@
     download: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
     upload: "M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5",
     chevron: "m9 5 7 7-7 7",
+    sidebar: "M4 4h16v16H4zM9 4v16",
   };
   function icon(name) {
     return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name] || paths.note}"/></svg>`;

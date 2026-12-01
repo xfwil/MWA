@@ -2043,7 +2043,7 @@ dependencies = [
 
 [[package]]
 name = "mwa"
-version = "1.0.0"
+version = "1.1.1"
 dependencies = [
  "chrono",
  "dirs",
@@ -2052,6 +2052,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-shell",
+ "webview2-com",
  "zip",
 ]
 

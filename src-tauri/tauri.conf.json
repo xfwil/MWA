@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/nicegui/nicegui/main/nicegui/static/tauri.conf.json",
   "productName": "MWA",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "identifier": "com.mwa.app",
   "build": {
     "frontendDist": "../src",

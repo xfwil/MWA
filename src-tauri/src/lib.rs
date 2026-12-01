@@ -2,18 +2,27 @@ mod storage;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use storage::Storage;
 use tauri::{
     menu::{MenuBuilder, MenuItemBuilder},
     tray::TrayIconBuilder,
     webview::WebviewBuilder,
-    LogicalPosition, LogicalSize, Manager, WebviewUrl,
+    Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl,
 };
 
 // ── Layout Constants ─────────────────────────────────────────
 
-const SIDEBAR_W: f64 = 184.0;
+const SIDEBAR_W_DEFAULT: f64 = 184.0;
 const TOPBAR_H: f64 = 44.0;
+
+/// Current sidebar width in logical pixels (f64 bits). Changes when the
+/// sidebar is collapsed/expanded so WhatsApp webviews can follow it.
+static SIDEBAR_W: AtomicU64 = AtomicU64::new(SIDEBAR_W_DEFAULT.to_bits());
+
+fn sidebar_w() -> f64 {
+    f64::from_bits(SIDEBAR_W.load(Ordering::Relaxed))
+}
 
 // ── Data Models ──────────────────────────────────────────────
 
@@ -61,14 +70,70 @@ fn content_size(window: &tauri::Window) -> Result<(f64, f64), String> {
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let logical_w = inner.width as f64 / scale;
     let logical_h = inner.height as f64 / scale;
-    Ok((logical_w - SIDEBAR_W, logical_h - TOPBAR_H))
+    Ok((logical_w - sidebar_w(), logical_h - TOPBAR_H))
+}
+
+const ZOOM_MIN: f64 = 0.25;
+const ZOOM_MAX: f64 = 5.0;
+
+fn clamp_zoom(zoom: f64) -> f64 {
+    if zoom.is_finite() {
+        zoom.clamp(ZOOM_MIN, ZOOM_MAX)
+    } else {
+        1.0
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ZoomChanged {
+    tab_id: String,
+    zoom: f64,
+}
+
+/// Apply the saved zoom and report every later change (Ctrl+scroll, Ctrl +/-/0,
+/// or the topbar buttons) back to the main window so the UI can save it.
+#[cfg(windows)]
+fn init_zoom(app: &tauri::AppHandle, wv: &tauri::Webview, tab_id: String, zoom: f64) {
+    use webview2_com::ZoomFactorChangedEventHandler;
+    let app = app.clone();
+    let _ = wv.with_webview(move |platform| unsafe {
+        let controller = platform.controller();
+        let _ = controller.SetZoomFactor(zoom);
+        let mut token = 0i64;
+        let _ = controller.add_ZoomFactorChanged(
+            &ZoomFactorChangedEventHandler::create(Box::new(move |controller, _| {
+                if let Some(controller) = controller {
+                    let mut zoom = 1.0;
+                    controller.ZoomFactor(&mut zoom)?;
+                    let _ = app.emit_to(
+                        "main",
+                        "wa-zoom-changed",
+                        ZoomChanged { tab_id: tab_id.clone(), zoom },
+                    );
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+    });
+}
+
+#[cfg(not(windows))]
+fn init_zoom(_app: &tauri::AppHandle, wv: &tauri::Webview, _tab_id: String, zoom: f64) {
+    let _ = wv.set_zoom(zoom);
 }
 
 // IMPORTANT: All webview commands MUST be async to avoid deadlocking on Windows.
 // WebView2 requires the main thread, and sync commands block it.
 
 #[tauri::command]
-async fn open_whatsapp_tab(app: tauri::AppHandle, tab_id: String, title: String) -> Result<(), String> {
+async fn open_whatsapp_tab(
+    app: tauri::AppHandle,
+    tab_id: String,
+    title: String,
+    zoom: Option<f64>,
+) -> Result<(), String> {
     let _ = title;
     // If webview already exists, just show and focus it
     if let Some(wv) = app.get_webview(&tab_id) {
@@ -92,17 +157,20 @@ async fn open_whatsapp_tab(app: tauri::AppHandle, tab_id: String, title: String)
 
     let builder = WebviewBuilder::new(&tab_id, WebviewUrl::External(url))
         .data_directory(data_dir)
+        .zoom_hotkeys_enabled(true)
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
 
     let (w, h) = content_size(&window)?;
 
-    window
+    let webview = window
         .add_child(
             builder,
-            LogicalPosition::new(SIDEBAR_W, TOPBAR_H),
+            LogicalPosition::new(sidebar_w(), TOPBAR_H),
             LogicalSize::new(w.max(1.0), h.max(1.0)),
         )
         .map_err(|e| format!("Failed to add webview: {}", e))?;
+
+    init_zoom(&app, &webview, tab_id, clamp_zoom(zoom.unwrap_or(1.0)));
 
     Ok(())
 }
@@ -132,6 +200,12 @@ async fn close_whatsapp_tab(app: tauri::AppHandle, tab_id: String) -> Result<(),
 }
 
 #[tauri::command]
+async fn set_whatsapp_zoom(app: tauri::AppHandle, tab_id: String, zoom: f64) -> Result<(), String> {
+    let wv = app.get_webview(&tab_id).ok_or("Account is not open")?;
+    wv.set_zoom(clamp_zoom(zoom)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn hide_all_whatsapp_tabs(app: tauri::AppHandle) -> Result<(), String> {
     let webviews = app.webviews();
     for (label, wv) in &webviews {
@@ -143,7 +217,13 @@ async fn hide_all_whatsapp_tabs(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn resize_whatsapp_tabs(app: tauri::AppHandle) -> Result<(), String> {
+async fn resize_whatsapp_tabs(
+    app: tauri::AppHandle,
+    sidebar_width: Option<f64>,
+) -> Result<(), String> {
+    if let Some(w) = sidebar_width.filter(|w| w.is_finite() && *w >= 0.0) {
+        SIDEBAR_W.store(w.to_bits(), Ordering::Relaxed);
+    }
     let window = app
         .get_window("main")
         .ok_or("Main window not found")?;
@@ -153,7 +233,7 @@ async fn resize_whatsapp_tabs(app: tauri::AppHandle) -> Result<(), String> {
     let webviews = app.webviews();
     for (label, wv) in &webviews {
         if label.starts_with("wa_") {
-            let _ = wv.set_position(LogicalPosition::new(SIDEBAR_W, TOPBAR_H));
+            let _ = wv.set_position(LogicalPosition::new(sidebar_w(), TOPBAR_H));
             let _ = wv.set_size(LogicalSize::new(w.max(1.0), h.max(1.0)));
         }
     }
@@ -427,6 +507,7 @@ pub fn run() {
             close_whatsapp_tab,
             hide_all_whatsapp_tabs,
             resize_whatsapp_tabs,
+            set_whatsapp_zoom,
             // Tab persistence
             load_tabs,
             save_tabs,
