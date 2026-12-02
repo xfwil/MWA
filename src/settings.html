@@ -77,17 +77,18 @@
             aria-describedby="pw-error"
           />
           <p id="password-help" class="settings-help">
-            Letters and numbers only. Save to enable the lock or change its
-            password.
+            At least 8 letters or numbers. Save to enable the lock or change
+            its password.
           </p>
           <p id="pw-error" class="input-error hidden" role="alert"></p>
           <button id="save-password-btn" class="btn-primary" type="submit">
             Save password
           </button>
         </form>
-        <p class="settings-help">
-          The password is stored locally in plain text. This startup lock does
-          not encrypt your data or protect it from other users of this computer.
+        <p id="lock-security-note" class="settings-help">
+          The lock password is stored as a salted Argon2 hash. This startup
+          lock does not encrypt your WhatsApp sessions or protect data from
+          other users who can access your computer account.
         </p>
       </section>
       <section class="settings-section" aria-labelledby="backup-title">
@@ -97,8 +98,8 @@
         <p class="settings-help">
           Export local MWA data as a .zip file. Active WhatsApp sessions may not
           back up or restore reliably. Close account tabs first. Backups may
-          contain your plain-text lock password and private account data; keep
-          them safe.
+          contain your lock-password hash and private account data; keep them
+          safe.
         </p>
         <form id="export-form" class="settings-form" novalidate>
           <label class="form-label" for="export-path">Save backup to</label>

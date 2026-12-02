@@ -1,5 +1,11 @@
 mod storage;
 
+use argon2::{
+    password_hash::{
+        rand_core::OsRng, PasswordHash, PasswordHasher as _, PasswordVerifier as _, SaltString,
+    },
+    Argon2,
+};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -41,9 +47,20 @@ pub struct Note {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Settings {
-    pub password: String,
+struct StoredSettings {
+    #[serde(rename = "password_hash", alias = "password", default)]
+    password_hash: String,
     pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct SettingsState {
+    enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct SettingsUpdate {
+    enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -62,6 +79,35 @@ fn get_tab_data_dir(tab_id: &str) -> PathBuf {
         .join("M-WA")
         .join("sessions")
         .join(tab_id)
+}
+
+fn validate_tab_id(tab_id: &str) -> Result<(), String> {
+    let suffix = tab_id
+        .strip_prefix("wa_")
+        .ok_or_else(|| "Invalid account ID".to_string())?;
+    if suffix.is_empty()
+        || suffix.len() > 64
+        || !suffix
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    {
+        return Err("Invalid account ID".into());
+    }
+    Ok(())
+}
+
+fn validate_tabs(tabs: &[Tab]) -> Result<(), String> {
+    let mut ids = std::collections::HashSet::with_capacity(tabs.len());
+    for tab in tabs {
+        validate_tab_id(&tab.id)?;
+        if !ids.insert(tab.id.as_str()) {
+            return Err(format!("Duplicate account ID: {}", tab.id));
+        }
+        if tab.title.trim().is_empty() || tab.title.chars().count() > 80 {
+            return Err(format!("Invalid account name for {}", tab.id));
+        }
+    }
+    Ok(())
 }
 
 /// Calculate the content area size in logical pixels from the window's inner size.
@@ -109,7 +155,10 @@ fn init_zoom(app: &tauri::AppHandle, wv: &tauri::Webview, tab_id: String, zoom: 
                     let _ = app.emit_to(
                         "main",
                         "wa-zoom-changed",
-                        ZoomChanged { tab_id: tab_id.clone(), zoom },
+                        ZoomChanged {
+                            tab_id: tab_id.clone(),
+                            zoom,
+                        },
                     );
                 }
                 Ok(())
@@ -134,6 +183,7 @@ async fn open_whatsapp_tab(
     title: String,
     zoom: Option<f64>,
 ) -> Result<(), String> {
+    validate_tab_id(&tab_id)?;
     let _ = title;
     // If webview already exists, just show and focus it
     if let Some(wv) = app.get_webview(&tab_id) {
@@ -142,14 +192,11 @@ async fn open_whatsapp_tab(
         return Ok(());
     }
 
-    let window = app
-        .get_window("main")
-        .ok_or("Main window not found")?;
+    let window = app.get_window("main").ok_or("Main window not found")?;
 
     // Create isolated data directory for this tab's session
     let data_dir = get_tab_data_dir(&tab_id);
-    std::fs::create_dir_all(&data_dir)
-        .map_err(|e| format!("Failed to create data dir: {}", e))?;
+    std::fs::create_dir_all(&data_dir).map_err(|e| format!("Failed to create data dir: {}", e))?;
 
     let url: tauri::Url = "https://web.whatsapp.com"
         .parse()
@@ -177,6 +224,7 @@ async fn open_whatsapp_tab(
 
 #[tauri::command]
 async fn switch_whatsapp_tab(app: tauri::AppHandle, tab_id: String) -> Result<(), String> {
+    validate_tab_id(&tab_id)?;
     let webviews = app.webviews();
     for (label, wv) in &webviews {
         if label.starts_with("wa_") {
@@ -193,6 +241,7 @@ async fn switch_whatsapp_tab(app: tauri::AppHandle, tab_id: String) -> Result<()
 
 #[tauri::command]
 async fn close_whatsapp_tab(app: tauri::AppHandle, tab_id: String) -> Result<(), String> {
+    validate_tab_id(&tab_id)?;
     if let Some(wv) = app.get_webview(&tab_id) {
         wv.close().map_err(|e| format!("Failed to close: {}", e))?;
     }
@@ -201,6 +250,7 @@ async fn close_whatsapp_tab(app: tauri::AppHandle, tab_id: String) -> Result<(),
 
 #[tauri::command]
 async fn set_whatsapp_zoom(app: tauri::AppHandle, tab_id: String, zoom: f64) -> Result<(), String> {
+    validate_tab_id(&tab_id)?;
     let wv = app.get_webview(&tab_id).ok_or("Account is not open")?;
     wv.set_zoom(clamp_zoom(zoom)).map_err(|e| e.to_string())
 }
@@ -224,9 +274,7 @@ async fn resize_whatsapp_tabs(
     if let Some(w) = sidebar_width.filter(|w| w.is_finite() && *w >= 0.0) {
         SIDEBAR_W.store(w.to_bits(), Ordering::Relaxed);
     }
-    let window = app
-        .get_window("main")
-        .ok_or("Main window not found")?;
+    let window = app.get_window("main").ok_or("Main window not found")?;
 
     let (w, h) = content_size(&window)?;
 
@@ -245,13 +293,16 @@ async fn resize_whatsapp_tabs(
 #[tauri::command]
 fn load_tabs() -> Result<Vec<Tab>, String> {
     let storage = Storage::new();
-    storage
-        .read_json::<Vec<Tab>>("tabs.json")
-        .map(|opt| opt.unwrap_or_default())
+    storage.read_json::<Vec<Tab>>("tabs.json").and_then(|opt| {
+        let tabs = opt.unwrap_or_default();
+        validate_tabs(&tabs)?;
+        Ok(tabs)
+    })
 }
 
 #[tauri::command]
 fn save_tabs(tabs: Vec<Tab>) -> Result<(), String> {
+    validate_tabs(&tabs)?;
     let storage = Storage::new();
     storage.write_json("tabs.json", &tabs)
 }
@@ -338,21 +389,58 @@ fn delete_note(id: String) -> Result<Vec<Note>, String> {
 // ── Settings Commands ────────────────────────────────────────
 
 #[tauri::command]
-fn load_settings() -> Result<Settings, String> {
+fn load_settings() -> Result<SettingsState, String> {
     let storage = Storage::new();
-    storage
-        .read_json::<Settings>("setting/setting.json")
-        .map(|opt| {
-            opt.unwrap_or(Settings {
-                password: String::new(),
-                enabled: false,
-            })
-        })
+    let settings = load_stored_settings(&storage)?;
+    Ok(SettingsState {
+        enabled: settings.enabled,
+    })
 }
 
 #[tauri::command]
-fn save_settings(settings: Settings) -> Result<(), String> {
+fn save_settings(settings: SettingsUpdate) -> Result<(), String> {
     let storage = Storage::new();
+    let mut saved = load_stored_settings(&storage)?;
+    if settings.enabled && saved.password_hash.is_empty() {
+        return Err("Set a password before enabling the lock screen".into());
+    }
+    saved.enabled = settings.enabled;
+    storage.write_json("setting/setting.json", &saved)
+}
+
+fn load_stored_settings(storage: &Storage) -> Result<StoredSettings, String> {
+    let mut settings = storage
+        .read_json::<StoredSettings>("setting/setting.json")
+        .map(|opt| {
+            opt.unwrap_or(StoredSettings {
+                password_hash: String::new(),
+                enabled: false,
+            })
+        })?;
+    if !settings.password_hash.is_empty() && !settings.password_hash.starts_with("$argon2") {
+        settings.password_hash = hash_password(&settings.password_hash)?;
+        storage.write_json("setting/setting.json", &settings)?;
+    }
+    Ok(settings)
+}
+
+fn hash_password(password: &str) -> Result<String, String> {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .map(|hash| hash.to_string())
+        .map_err(|error| format!("Could not secure the lock password: {error}"))
+}
+
+#[tauri::command]
+fn set_lock_password(password: String) -> Result<(), String> {
+    if password.len() < 8 || !password.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return Err("Use at least 8 letters or numbers for the lock password".into());
+    }
+    let storage = Storage::new();
+    let mut settings = load_stored_settings(&storage)?;
+    settings.password_hash = hash_password(&password)?;
+    settings.enabled = true;
     storage.write_json("setting/setting.json", &settings)
 }
 
@@ -400,29 +488,21 @@ fn save_floating(config: FloatingConfig) -> Result<(), String> {
 #[tauri::command]
 fn verify_password(password: String) -> Result<bool, String> {
     let storage = Storage::new();
-    let settings: Settings = storage
-        .read_json("setting/setting.json")
-        .map_err(|e| e.to_string())?
-        .unwrap_or(Settings {
-            password: String::new(),
-            enabled: false,
-        });
-
-    Ok(settings.password == password)
+    let settings = load_stored_settings(&storage)?;
+    if settings.password_hash.is_empty() {
+        return Ok(false);
+    }
+    let parsed = PasswordHash::new(&settings.password_hash)
+        .map_err(|_| "Stored lock password hash is invalid".to_string())?;
+    Ok(Argon2::default()
+        .verify_password(password.as_bytes(), &parsed)
+        .is_ok())
 }
 
 #[tauri::command]
 fn is_lockscreen_enabled() -> Result<bool, String> {
     let storage = Storage::new();
-    let settings: Settings = storage
-        .read_json("setting/setting.json")
-        .map_err(|e| e.to_string())?
-        .unwrap_or(Settings {
-            password: String::new(),
-            enabled: false,
-        });
-
-    Ok(settings.enabled)
+    Ok(load_stored_settings(&storage)?.enabled)
 }
 
 // ── Backup / Restore Commands ────────────────────────────────
@@ -521,6 +601,7 @@ pub fn run() {
             // Settings
             load_settings,
             save_settings,
+            set_lock_password,
             load_floating,
             save_floating,
             // Lockscreen
@@ -533,4 +614,51 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{hash_password, validate_tab_id, validate_tabs, Tab};
+    use argon2::{
+        password_hash::{PasswordHash, PasswordVerifier as _},
+        Argon2,
+    };
+
+    #[test]
+    fn account_ids_are_safe_session_directory_names() {
+        assert!(validate_tab_id("wa_0123456789abcdef0123456789abcdef").is_ok());
+        for id in [
+            "../wa_bad",
+            "wa_../escape",
+            "wa_",
+            "whatsapp1",
+            "wa_abc\\def",
+        ] {
+            assert!(validate_tab_id(id).is_err(), "accepted {id}");
+        }
+    }
+
+    #[test]
+    fn tab_list_rejects_duplicate_ids() {
+        let tab = Tab {
+            id: "wa_abc123".into(),
+            title: "Work".into(),
+            url: "https://web.whatsapp.com".into(),
+        };
+        assert!(validate_tabs(&[tab.clone(), tab]).is_err());
+    }
+
+    #[test]
+    fn lock_password_is_hashed_and_verifiable() {
+        let password = "CorrectHorse7";
+        let hash = hash_password(password).unwrap();
+        assert_ne!(hash, password);
+        let parsed = PasswordHash::new(&hash).unwrap();
+        assert!(Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok());
+        assert!(Argon2::default()
+            .verify_password(b"wrong", &parsed)
+            .is_err());
+    }
 }

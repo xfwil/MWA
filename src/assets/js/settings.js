@@ -10,6 +10,10 @@
   let busy = false;
   let restartRequired = false;
 
+  get("lock-security-note").textContent = UI.preview
+    ? "Browser preview keeps demo settings in local storage. In the desktop app, the lock password is stored as a salted Argon2 hash. The startup lock does not encrypt your WhatsApp sessions or protect data from other users who can access your computer account."
+    : "The lock password is stored as a salted Argon2 hash. This startup lock does not encrypt your WhatsApp sessions or protect data from other users who can access your computer account.";
+
   function errorText(error) {
     return error instanceof Error ? error.message : String(error);
   }
@@ -84,9 +88,8 @@
     updateControls();
     get("lock-status").textContent = "Disabling lock screen…";
     try {
-      const current = await invoke("load_settings");
-      const next = { ...current, enabled: false };
-      await invoke("save_settings", { settings: next });
+      const next = { ...savedSettings, enabled: false };
+      await invoke("save_settings", { settings: { enabled: false } });
       savedSettings = next;
       password.value = "";
       confirmation.value = "";
@@ -112,10 +115,10 @@
     password.removeAttribute("aria-invalid");
     confirmation.removeAttribute("aria-invalid");
     const value = password.value.trim();
-    if (!value || !/^[a-zA-Z0-9]+$/.test(value)) {
+    if (value.length < 8 || !/^[a-zA-Z0-9]+$/.test(value)) {
       showError(
         passwordError,
-        "Enter a password using letters and numbers only.",
+        "Use at least 8 letters or numbers for the lock password.",
       );
       password.setAttribute("aria-invalid", "true");
       password.focus();
@@ -134,9 +137,8 @@
     updateControls();
     get("save-password-btn").textContent = "Saving…";
     try {
-      const next = { ...savedSettings, password: value, enabled: true };
-      await invoke("save_settings", { settings: next });
-      savedSettings = next;
+      await invoke("set_lock_password", { password: value });
+      savedSettings = { enabled: true };
       password.value = "";
       confirmation.value = "";
       password.type = confirmation.type = "password";
